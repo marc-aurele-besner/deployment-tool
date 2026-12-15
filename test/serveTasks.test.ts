@@ -2,7 +2,7 @@ import { strict as assert } from 'assert'
 
 import inquirer from 'inquirer'
 
-import {
+import serveTasks, {
     INTERACTIVE_BANNER,
     INTERACTIVE_CHOICES,
     parseArgumentsArg,
@@ -419,5 +419,51 @@ describe('runInteractive', function () {
             })
             assert.deepEqual(exitCalls, [1])
         })
+    })
+})
+
+/**
+ * Regression test for the interactive menu's prompt type.
+ *
+ * `inquirer` removed the `list` prompt in v14 — it is absent from the
+ * built-in prompt registry in v14, v15 and v16 — but the menu still asked
+ * for `type: 'list'`. Running the plugin without a task therefore threw
+ * `UnknownPromptTypeError: Prompt type "list" is not registered` before the
+ * menu could render.
+ *
+ * Every other test in this file stubs `inquirer.prompt` wholesale, so none of
+ * them consults inquirer's real prompt registry and none of them could catch
+ * a missing prompt type. This test captures the questions the menu actually
+ * hands to `inquirer.prompt` and asserts the type is registered, so a future
+ * inquirer release that drops another prompt fails the build instead of the
+ * runtime.
+ */
+describe('interactive menu prompt', function () {
+    it('uses a prompt type that inquirer registers', async function () {
+        const captured: { type?: string; choices?: unknown }[] = []
+        const originalPrompt = inquirer.prompt
+        ;(inquirer as unknown as { prompt: (q: unknown) => unknown }).prompt = (q: unknown) => {
+            captured.push(...(q as { type?: string; choices?: unknown }[]))
+            // An action matching no task keeps `serveTasks` from running any
+            // deploy/upgrade flow, so the test stays a pure prompt check.
+            return stubInquirerPrompt({ action: '__no_such_task__' })
+        }
+        try {
+            await serveTasks('', {}, {} as unknown as Parameters<typeof serveTasks>[2])
+        } finally {
+            ;(inquirer as unknown as { prompt: typeof inquirer.prompt }).prompt = originalPrompt
+        }
+
+        assert.equal(captured.length, 1)
+        const menu = captured[0]
+        assert.ok(menu.type, 'the menu must pass a prompt type to inquirer')
+        assert.ok(
+            Object.prototype.hasOwnProperty.call(inquirer.prompt.prompts, menu.type),
+            `inquirer does not register a prompt of type "${menu.type}" — the interactive menu would crash at runtime`
+        )
+        // The menu's choices are plain strings, so `select` resolves the
+        // answer to the selected string — the same shape the removed `list`
+        // prompt produced, which keeps `serveFunction`'s dispatch intact.
+        assert.ok((menu.choices as string[]).every((choice) => typeof choice === 'string'))
     })
 })
