@@ -269,7 +269,14 @@ const serveCLI = async (task: string) => {
         return (
             await inquirer.prompt([
                 {
-                    type: 'list',
+                    // `list` was removed from inquirer's built-in prompts in
+                    // v14 and is still absent in v15/v16, so asking for it
+                    // made the interactive menu throw `UnknownPromptTypeError`
+                    // before it ever rendered. `select` is the modern
+                    // equivalent: for plain string choices it resolves to the
+                    // selected string, exactly like the old `list` did, so
+                    // `answers.action` keeps its string shape.
+                    type: 'select',
                     name: 'action',
                     message: 'What do you want to do?',
                     choices: [...INTERACTIVE_CHOICES]
